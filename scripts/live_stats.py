@@ -1,7 +1,7 @@
 """Refreshes every live visual from the GitHub and Dev.to APIs (run by the Action every 6 hours).
-Writes assets/{signature,live,feed,spotlight}-{dark,light}.svg.
+Writes assets/{signature,clock,live,feed,spotlight}-{dark,light}.svg.
 Usage: GITHUB_TOKEN=... python3 scripts/live_stats.py sailwalpranjal | python3 scripts/live_stats.py --placeholder | --test"""
-import json, math, os, sys, urllib.request, datetime, pathlib
+import json, math, os, sys, tempfile, urllib.error, urllib.request, datetime, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import typo
 from typo import path as P, width as W_, wrap
@@ -10,6 +10,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets"
 PINS = [p[0] for p in json.loads((ROOT / "ledger.json").read_text(encoding="utf-8"))["pins"]]
 DEVTO = "sailwalpranjal"
+BOT_MESSAGE = "refresh live visuals"  # the commit the Action makes; it is not my work, so it is never counted
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+SOCIAL = json.loads((ROOT / "ledger.json").read_text(encoding="utf-8"))["social"]
 PALETTES = [("vermilion", "#ff5b2e", "#e0400d"), ("cobalt", "#4f7cff", "#2a56e0"), ("acid", "#c6ff3d", "#6d9100"), ("emerald", "#1fd18a", "#0e8a58"),
             ("magenta", "#ff4fa3", "#d11d7c"), ("amber", "#ffb020", "#b36b00"), ("cyan", "#27d9f0", "#0b8aa0"), ("violet", "#9a7bff", "#6b45e0")]
 BASE = {"dark": dict(bg="#0b0b0c", ink="#f1eee6", mute="#8c897f", dim="#4a4944", rule="#242427"),
@@ -42,7 +45,7 @@ def ago(iso, today):
 
 def fetch(user, token):
     today = datetime.date.today()
-    since = (datetime.datetime.utcnow() - datetime.timedelta(days=364)).strftime("%Y-%m-%dT00:00:00Z")
+    since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=364)).strftime("%Y-%m-%dT00:00:00Z")
     q = {"query": 'query($u:String!,$f:DateTime!){user(login:$u){repositories(ownerAffiliations:OWNER,isFork:false,privacy:PUBLIC){totalCount}'
                   ' contributionsCollection(from:$f){contributionCalendar{totalContributions weeks{contributionDays{contributionCount date}}}}}}',
          "variables": {"u": user, "f": since}}
@@ -61,6 +64,26 @@ def fetch(user, token):
             for k, v in api(r["languages_url"], token).items(): langs[k] = langs.get(k, 0) + v
         except Exception: pass
     d["langs"] = sorted(langs.items(), key=lambda x: -x[1])[:6]
+    # Every commit I authored in my public repositories over the same year: it feeds the clock, and it shows which
+    # contributions in the calendar were only this Action committing its own drawings.
+    stamps, robot = [], {}
+    for r in [r for r in repos if not r["fork"]]:
+        for page in range(1, 11):
+            try:
+                chunk = api(f"https://api.github.com/repos/{user}/{r['name']}/commits?author={user}&since={since}&per_page=100&page={page}", token)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 409: break  # an empty repository
+                raise
+            for c in chunk:
+                when = c["commit"]["author"]["date"]
+                if r["name"].lower() == user.lower() and c["commit"]["message"].startswith(BOT_MESSAGE):
+                    robot[when[:10]] = robot.get(when[:10], 0) + 1
+                else:
+                    stamps.append(when)
+            if len(chunk) < 100: break
+    d["total"] -= sum(min(n, robot.get(day, 0)) for day, n in d["days"])
+    d["days"] = [(day, max(n - robot.get(day, 0), 0)) for day, n in d["days"]]
+    d["stamps"] = stamps
     d["ci"], d["shipped"], d["meta"] = [], [], {}
     for r in PINS:
         try:
@@ -142,6 +165,48 @@ def signature(d, tn):
     return frame(W, H, "".join(b), t, "Live signature: one dot per active day in the last year")
 
 
+def commit_times(stamps):
+    hours, weekdays = [0] * 24, [0] * 7
+    for s in stamps:
+        at = datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(IST)
+        hours[at.hour] += 1
+        weekdays[at.weekday()] += 1
+    return hours, weekdays
+
+
+def clock(d, tn):
+    t, wk, pname = ctx(d, tn); W, H = 1280, 520; acc = t["acc"]
+    hours, weekdays = commit_times(d.get("stamps", []))
+    n = sum(hours); top = max(hours) or 1
+    cx, cy, r0, r1 = 930, 262, 68, 186
+    b = [f'<line x1="64" y1="40" x2="1216" y2="40" stroke="{t["ink"]}" stroke-width="1.5"/>', lab(64, 80, "when the work happens · indian standard time", t, acc, 11.5, ls=3),
+         P("My commit clock.", 64, 150, "display", 46, t["ink"], -1.4)]
+    for ring in (r0, (r0 + r1) / 2, r1):
+        b.append(f'<circle cx="{cx}" cy="{cy}" r="{ring:.0f}" fill="none" stroke="{t["rule"]}"/>')
+    for h, v in enumerate(hours):
+        a0, a1 = (math.radians(h * 15 - 90 + g) for g in (1.4, 13.6))
+        r = r0 + (r1 - r0) * v / top
+        pts = [(cx + rr * math.cos(a), cy + rr * math.sin(a)) for rr, a in ((r0, a0), (r, a0), (r, a1), (r0, a1))]
+        if v:
+            b.append(f'<path d="M{pts[0][0]:.1f},{pts[0][1]:.1f} L{pts[1][0]:.1f},{pts[1][1]:.1f} A{r:.1f},{r:.1f} 0 0 1 {pts[2][0]:.1f},{pts[2][1]:.1f} L{pts[3][0]:.1f},{pts[3][1]:.1f} A{r0},{r0} 0 0 0 {pts[0][0]:.1f},{pts[0][1]:.1f} Z" fill="{acc}" fill-opacity="{0.35 + 0.65 * v / top:.2f}"/>')
+    for h, txt in ((0, "00"), (6, "06"), (12, "12"), (18, "18")):
+        a = math.radians(h * 15 - 90)
+        b.append(P(txt, cx + (r1 + 24) * math.cos(a), cy + (r1 + 24) * math.sin(a) + 4, "mono", 13, t["mute"], 0, "middle"))
+    # one hand, one turn a minute: the only thing here that moves
+    b.append(f'<line x1="{cx}" y1="{cy}" x2="{cx}" y2="{cy - r1}" stroke="{t["ink"]}" stroke-opacity=".5"><animateTransform attributeName="transform" type="rotate" from="0 {cx} {cy}" to="360 {cx} {cy}" dur="60s" repeatCount="indefinite"/></line><circle cx="{cx}" cy="{cy}" r="4" fill="{t["ink"]}"/>')
+    if n:
+        peak = hours.index(max(hours)); night = sum(hours[22:]) + sum(hours[:5])
+        day = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][weekdays.index(max(weekdays))]
+        rows = [(f"{peak:02d}:00", "busiest hour"), (day, "busiest day"), (f"{round(100 * night / n)}%", "between 22:00 and 05:00")]
+    else:
+        rows = [("–", "busiest hour"), ("–", "busiest day"), ("–", "between 22:00 and 05:00")]
+    for i, (big, cap) in enumerate(rows):
+        y = 238 + i * 82
+        b += [P(big, 64, y, "display", 38, t["ink"], -1.1), lab(64, y + 26, cap, t, size=10.5, ls=1.8)]
+    b.append(lab(64, H - 30, f"{n} commits of mine · public repositories · 12 months · the robot is not counted", t, t["mute"], 10, ls=1.6))
+    return frame(W, H, "".join(b), t, "My commit clock: the hours of the day at which I commit, in Indian Standard Time")
+
+
 def dashboard(d, tn):
     t, wk, pname = ctx(d, tn); W, H = 1280, 560; acc = t["acc"]
     def mix(f): return "#" + "".join(f"{int(int(acc[i:i+2], 16) * f + int(t['bg'][i:i+2], 16) * (1 - f)):02x}" for i in (1, 3, 5))
@@ -192,7 +257,7 @@ def feed(d, tn):
     for i, (title, mins, rx, dt) in enumerate(ps):
         y = 130 + i * 62
         b += [f'<line x1="700" y1="{y-30}" x2="1216" y2="{y-30}" stroke="{t["rule"]}"/>', P(fit(title, "head", 16.5, 516), 700, y, "head", 16.5, t["ink"], -.2),
-              P(f"{mins} min read · {rx} reactions · {dt[:10]}", 700, y + 22, "mono", 11.5, t["mute"])]
+              P(" · ".join([f"{mins} min read", *([f"{rx} reaction" + ("s" if rx != 1 else "")] if rx else []), dt[:10]]), 700, y + 22, "mono", 11.5, t["mute"])]
     return frame(W, H, "".join(b), t, "Latest commits and posts")
 
 
@@ -201,20 +266,17 @@ def spotlight(d, tn):
     b = [f'<line x1="64" y1="40" x2="1216" y2="40" stroke="{t["ink"]}" stroke-width="1.5"/>', lab(64, 80, f"this week's spotlight · week {wk} of the year", t, t["acc"], 11.5, ls=3),
          P(fit(repo, "display", 60, 760, -2), 64, 160, "display", 60, t["ink"], -2)]
     for i, line in enumerate(wrap(clean(m.get("desc", "")) or "refreshing on the next run", "body", 17.5, 700)[:3]): b.append(P(line, 66, 204 + i * 27, "body", 17.5, t["mute"]))
-    cols = [(m.get("lang") or "–", "language"), (str(m.get("stars", "–")), "stars"), (ago(m["pushed"], d["today"]) if m.get("pushed") else "–", "last push")]
-    for i, (big, cap) in enumerate(cols):
-        x = 900 + i * 110 if False else 880
-        y = 110 + i * 62
-        b += [P(big, 880, y + 28, "display", 34, t["ink"], -1), lab(880 + 0, y + 50, cap, t, size=10, ls=1.8)] if False else []
-    for i, (big, cap) in enumerate(cols):
-        x = 880 + (i % 2) * 170; y = 130 + (i // 2) * 90
-        b += [P(fit(big, "display", 30, 160, -1), x, y + 28, "display", 30, t["ink"], -1), lab(x, y + 52, cap, t, size=10, ls=1.8)]
+    big, cap = SOCIAL[repo]["metrics"][0]
+    cells = [(m.get("lang") or "–", "language", 880, 130, 150), (big, cap, 1046, 130, 170),
+             (ago(m["pushed"], d["today"]) if m.get("pushed") else "–", "last push", 880, 220, 336)]
+    for value, caption, x, y, room in cells:
+        b += [P(fit(value, "display", 30, room, -1), x, y + 28, "display", 30, t["ink"], -1), lab(x, y + 52, caption, t, size=10, ls=1.8)]
     return frame(W, H, "".join(b), t, f"Weekly spotlight: {repo}")
 
 
 def write(d):
     for tn in BASE:
-        for n, fn in (("signature", signature), ("live", dashboard), ("feed", feed), ("spotlight", spotlight)):
+        for n, fn in (("signature", signature), ("clock", clock), ("live", dashboard), ("feed", feed), ("spotlight", spotlight)):
             (OUT / f"{n}-{tn}.svg").write_text(fn(d, tn), encoding="utf-8")
 
 
@@ -222,10 +284,10 @@ if __name__ == "__main__":
     if sys.argv[1] == "--placeholder":
         write(dict(today=datetime.date.today().isoformat()))
     elif sys.argv[1] == "--test":
-        import random; random.seed(3); OUT = pathlib.Path("/tmp/livetest"); OUT.mkdir(exist_ok=True)
+        import random; random.seed(3); OUT = pathlib.Path(os.environ.get("TEST_OUT") or tempfile.mkdtemp()); OUT.mkdir(parents=True, exist_ok=True)
         t0 = datetime.date.today() - datetime.timedelta(days=363); td = datetime.date.today().isoformat()
         days = [((t0 + datetime.timedelta(days=i)).isoformat(), random.choice([0, 0, 0, 1, 2, 4, 7, 12])) for i in range(364)]
-        write(dict(today=td, days=days, total=sum(n for _, n in days), repos=14,
+        write(dict(today=td, stamps=[f"{d}T{random.randrange(24):02d}:30:00Z" for d, c in days for _ in range(c)], days=days, total=sum(n for _, n in days), repos=14,
                    langs=[("Python", 52000), ("TypeScript", 31000), ("Go", 24000), ("Java", 15000), ("C++", 6000)],
                    ci=[(p, c) for p, c in zip(PINS, ["success", "success", "none", "failure", "unknown"])],
                    shipped=[(p, "fix the tests that fail on windows paths and add a regression test", td + "T10:00:00Z") for p in PINS],

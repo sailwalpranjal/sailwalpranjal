@@ -88,7 +88,7 @@ def hero(t):
         x = 64 + i * cw
         b.append(P(cap, x, 574 - 0, "body", 12.5, t["mute"]))
     # dot field (real data)
-    b.append(dotfield(t, {1178: (1030, 262), 936: (830, 168), 916: (820, 322)}, 0.21))
+    b.append(dotfield(t, {1178: (1052, 250), 936: (866, 172), 916: (852, 318)}, 0.172))
     b.append(label(1216, 404, "1,143 real ad sets · area = spend", t, anchor="end", size=10.5, ls=1.8))
     for i, (cc, txt, col) in enumerate([("1178", "$63.83 per approved conversion", t["acc"]), ("936", "$15.81", t["ink"]), ("916", "$6.24 · only 54 ad sets", t["mute"])]):
         y = 424 + i * 20
@@ -96,6 +96,21 @@ def hero(t):
         b.append(label(774, y, f"campaign {cc}", t, col, 10.5, ls=1.6)); b.append(label(1216, y, txt, t, col, 10.5, "end", 1.6))
     b.append(label(760, 484, "Filled = produced approved conversions · hollow = none", t, size=9.5, ls=1.4))
     return svg(Wd, H + 8, "".join(b), t, "Pranjal Sailwal: messy data into decisions, then shipped.", radius=0)
+
+
+# ------------------------------------------------------------ hero, phone
+def hero_narrow(t):
+    """The same words set for a 360 px screen, where the wide drawing's labels would be 3 px tall."""
+    Wd, H = 720, 860
+    b = [label(40, 62, "Pranjal Sailwal", t, t["ink"], 22, ls=3.5), label(40, 98, "Dehradun · UTC+5:30", t, size=20), hl(40, 680, 124, t),
+         P("Messy data into", 40, 224, "display", 74, t["ink"], -2.2), P("decisions,", 40, 326, "serif", 104, t["acc"], -1), P("then shipped.", 40, 416, "display", 74, t["ink"], -2.2)]
+    for i, s in enumerate(typo.wrap("Product-minded engineer. Funnels, migrations and data platforms, built, tested and written down.", "body", 28, 640)):
+        b.append(P(s, 40, 480 + i * 40, "body", 28, t["mute"]))
+    short = ["cost per approved conversion", "of that gap, after the click", "tests behind a Go CLI", "tests behind a data platform"]
+    for i, ((big, _, _), cap) in enumerate(zip(L["hero_stats"], short)):
+        x, y = 40 + (i % 2) * 340, 600 + (i // 2) * 130
+        b += [hl(x, x + 300, y, t), P(big, x, y + 68, "display", 56, t["ink"], -1.6), P(cap, x, y + 104, "body", 21, t["mute"])]
+    return svg(Wd, H, "".join(b), t, "Pranjal Sailwal: messy data into decisions, then shipped.")
 
 
 # ------------------------------------------------------------ banner / social
@@ -263,7 +278,7 @@ def closing(t):
          P("A messy funnel, a risky migration,", 64, 150, "display", 52, t["ink"], -1.6),
          P("a data problem?", 64, 212, "serif", 64, t["acc"], -.5),
          P("Tell me what you are trying to decide.", 64 + W_("a data problem?", "serif", 64, -.5) + 28, 212, "display", 36, t["ink"], -1.0),
-         label(64, 266, "pranjalsailwal09@gmail.com   ·   linkedin.com/in/pranjal-sailwal   ·   pranjalsailwal.com", t, t["mute"], 12, ls=1.8)]
+         label(64, 266, "hello@pranjalsailwal.com   ·   linkedin.com/in/pranjal-sailwal   ·   pranjalsailwal.com", t, t["mute"], 12, ls=1.8)]
     return svg(Wd, H, "".join(b), t, "Contact")
 
 
@@ -274,10 +289,10 @@ def divider(t, num, name):
 
 def build():
     for tn, t in TH.items():
-        files = {"hero": hero(t), "case-funnel": case_funnel(t), "case-guard": case_guard(t), "case-aether": case_aether(t),
+        files = {"hero": hero(t), "hero-narrow": hero_narrow(t), "principles": principles(t), "case-funnel": case_funnel(t), "case-guard": case_guard(t), "case-aether": case_aether(t),
                  "case-nitro": case_nitro(t), "ledger": ledger(t), "closing": closing(t)}
         if not os.environ.get("PROFILE_ONLY"):
-            files.update({"principles": principles(t), "linkedin-banner": banner(t)})
+            files.update({"linkedin-banner": banner(t)})
         for i, n in enumerate(["selected work", "live", "receipts"]):
             files[f"div{i}"] = divider(t, f"0{i+1}", n)
         for k, v in files.items(): (OUT / f"{k}-{tn}.svg").write_text(v, encoding="utf-8")
