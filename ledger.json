@@ -67,7 +67,7 @@
      "ad sets analysed"
     ],
     [
-     "64",
+     "44",
      "tests passing"
     ],
     [
@@ -158,7 +158,7 @@
    "tier": "RAN"
   },
   {
-   "claim": "Funnel lab: 64 automated tests",
+   "claim": "Funnel lab: 44 automated tests",
    "how": "ran: pytest -q, fresh venv",
    "tier": "RAN"
   },
@@ -194,7 +194,7 @@
   },
   {
    "claim": "SyncState: 34 tests, CRDT convergence",
-   "how": "ran: npm test (vitest, fast-check)",
+   "how": "ran: npm test on branch product-polish",
    "tier": "RAN"
   },
   {
@@ -307,7 +307,7 @@
      "post-click"
     ],
     [
-     "64",
+     "44",
      "tests"
     ]
    ]
